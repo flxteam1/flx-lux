@@ -1,0 +1,28 @@
+# 警告：本单元以 root 运行，允许网页端在用户逐条确认后执行任意服务器命令。
+# 控制令牌一旦泄漏，等同于服务器被完全接管，请勿在不可信设备上保存令牌。
+[Unit]
+Description=洛曦本地文件与终端工具桥
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+Environment=LUX_BIND_HOST=127.0.0.1
+Environment=LUX_BIND_PORT=8765
+Environment=LUX_LAN_BIND_HOST=192.168.1.10
+Environment=LUX_LAN_BIND_PORT=8766
+Environment=LUX_TLS_CERT=/etc/lux-local-bridge/server.crt
+Environment=LUX_TLS_KEY=/etc/lux-local-bridge/server.key
+Environment=LUX_TLS_CA_CERT=/etc/lux-local-bridge/ca.crt
+Environment=LUX_TERMINAL_TIMEOUT=120
+Environment=LUX_TERMINAL_CWD=/
+EnvironmentFile=-/etc/lux-local-bridge/control.env
+ExecStart=/usr/bin/python3 -I /opt/lux-local-bridge/server.py
+Restart=on-failure
+RestartSec=3
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

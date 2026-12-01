@@ -1,0 +1,24 @@
+name = "flx-lux"
+pages_build_output_dir = "."
+compatibility_date = "2026-03-27"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+CLOUDFLARE_ACCOUNT_ID = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flx-lux-db"
+database_id = "YOUR_D1_DATABASE_ID"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "flx-lux-memory-v1"
+
+[[d1_databases]]
+binding = "MAIL_DB"
+database_name = "mail"
+database_id = "YOUR_MAIL_D1_DATABASE_ID"

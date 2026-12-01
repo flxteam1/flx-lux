@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#191919" id="theme-color-meta">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="洛曦">
+    <link rel="manifest" href="static/manifest.json">
+    <link rel="icon" href="static/icon-192.png?v=4">
+    <link rel="apple-touch-icon" href="static/icon-180.png?v=4">
+    <title>FLX AI</title>
+    <script src="static/marked.min.js"></script>
+    <script src="static/dompurify.min.js"></script>
+    <script src="static/theme-init.js?v=lux-local-tools-142"></script>
+    <link rel="stylesheet" href="static/style.css?v=lux-local-tools-196">
+</head>
+<body>
+    <div class="app-container">
+        <div class="sidebar">
+            <div class="brand-block">
+                <span class="brand-code">FLX / 01</span>
+                <strong class="brand-name">洛曦</strong>
+                <span class="brand-signature">LUX PERSONAL DESK</span>
+            </div>
+            <button id="new-chat-btn"><span aria-hidden="true">+</span> 新建对话</button>
+            <button id="voice-mode-btn" type="button" aria-pressed="false">◉ 语音对话</button>
+            <div class="rail-label">工作区</div>
+            <div class="tab-container" role="tablist" aria-label="工作区">
+                <button class="tab active" type="button" role="tab" aria-selected="true" data-tab="chat">对话</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-tab="image">图像</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-tab="tts">语音生成</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-tab="stt">语音转写</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-tab="video">视频</button>
+            </div>
+            <div class="rail-label collapsible-heading" id="tools-heading" role="button" tabindex="0" aria-expanded="false" aria-controls="sidebar-tools">
+                <span>工具</span>
+                <span class="collapse-chevron" aria-hidden="true"></span>
+            </div>
+            <div class="sidebar-tools" id="sidebar-tools" hidden>
+                <button id="settings-btn" aria-expanded="false" aria-controls="advanced-settings">设置</button>
+                <button id="memory-btn">记忆库</button>
+                <button id="export-chat-btn" title="把当前对话导出成 Markdown 文件">导出对话</button>
+                <button id="usage-btn" title="查看模型 token 与各项免费额度用量">用量</button>
+                <button id="theme-btn" title="点击切换：跟随系统 / 深色 / 浅色">主题：跟随系统</button>
+            </div>
+            <div class="rail-label conversation-heading collapsible-heading" id="conversation-heading" role="button" tabindex="0" aria-expanded="true" aria-controls="conversation-panel">
+                <span>最近对话</span>
+                <span class="heading-right">
+                    <span id="conversation-count" class="conversation-count"></span>
+                    <span class="collapse-chevron" aria-hidden="true"></span>
+                </span>
+            </div>
+            <div class="conversation-panel" id="conversation-panel">
+                <div class="conversation-search-wrap">
+                    <input type="text" id="conversation-search" placeholder="搜索对话..." autocomplete="off">
+                </div>
+                <div class="conversation-list" id="conversation-list">
+                </div>
+            </div>
+            <div class="user-block" id="user-block" hidden>
+                <span id="user-name" class="user-name"></span>
+                <button type="button" id="logout-btn">退出</button>
+            </div>
+        </div>
+        <div class="main-content">
+            <button id="sidebar-toggle-btn">☰</button>
+            <div class="container">
+                <div class="workspace-header">
+                    <div>
+                        <span class="workspace-kicker">FLX / PERSONAL DESK</span>
+                        <h1 id="workspace-title">对话</h1>
+                    </div>
+                    <span class="workspace-edition">LUX — 01</span>
+                </div>
+                <div id="chat-content" class="tab-content active">
+                    <div class="form-group">
+                        <label for="model-select">选择模型</label>
+                        <div class="select-control">
+                            <select id="model-select">
+                                <option value="Qwen/Qwen3-8B">Qwen/Qwen3-8B</option>
+                                <option value="deepseek-flash">DeepSeek V4.1 Flash</option>
+                                <option value="gpt-5.6-luna">gpt-5.6-luna</option>
+                                <option value="grok-4.7">grok-4.7（视觉）</option>
+                                <option value="claude-opus-5">claude-opus-5（视觉）</option>
+                                <option value="gpt-6-sol">gpt-6-sol</option>
+                                <option value="gpt-6-astra" selected>gpt-6-astra</option>
+                            </select>
+                        </div>
+                    </div>
+                    <p id="model-capabilities" class="model-capabilities" aria-live="polite"></p>
+                    <div class="advanced-settings" id="advanced-settings">
+                        <div class="advanced-settings-header">
+                            <h3>高级设置</h3>
+                            <button type="button" id="settings-close-btn">收起</button>
+                        </div>
+                        <div class="form-group">
+                            <label for="custom-prompt">自定义提示词</label>
+                            <textarea id="custom-prompt" rows="3" placeholder="在此输入自定义提示词..."></textarea>
+                        </div>
+                        <div class="form-group">
+                           <label for="deepThought">深度思考:</label>
+                           <label class="switch">
+                              <input type="checkbox" id="deepThought">
+                              <span class="slider round"></span>
+                           </label>
+                        </div>
+                        <div class="form-group">
+                            <label for="reasoning-effort">推理档位:</label>
+                            <div class="select-control">
+                                <select id="reasoning-effort">
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group local-tools-group">
+                            <label for="local-tools-enabled">服务器终端与文件（root）:</label>
+                            <label class="switch">
+                                <input type="checkbox" id="local-tools-enabled">
+                                <span class="slider round"></span>
+                            </label>
+                            <div class="local-tools-controls">
+                                <input id="local-tools-url" type="url" placeholder="由服务器配置自动填写" aria-label="服务器局域网工具地址">
+                                <a href="static/lux-local-bridge-ca.crt" download="lux-local-bridge-ca.crt">下载服务器 CA 证书</a>
+                                <button type="button" id="local-tools-test-btn">测试连接</button>
+                                <small id="local-tools-status" role="status">连接状态：尚未测试</small>
+                                <details class="local-tools-note">
+                                    <summary>连接要求、令牌与证书指纹</summary>
+                                    <label for="local-tools-token">服务器控制令牌（启用终端/写入/删除）</label>
+                                    <input id="local-tools-token" type="password" autocomplete="off" placeholder="粘贴服务器生成的令牌（填一次会记住）">
+                                    <span>设备需连接同一局域网并信任服务器 CA 证书。SHA-256：98:E7:6D:7B:7A:55:42:E8:64:1A:6D:D5:36:15:04:B6:2B:EB:DF:F7:D9:1D:B3:7F:7C:27:20:BA:3A:8A:99:4B。打开开关并填入令牌后，洛曦对该服务器拥有完整 root 权限：可查看整机文件、全盘搜索、执行任意 shell 命令、安装软件、管理服务；共享目录内的文本文件还可直接写入和删除。每次执行命令、写入或删除，网页都会先显示完整内容并要求你确认。令牌保存在本机浏览器（清除站点数据即失效），泄漏等同于服务器被完全接管，请勿在公共设备使用。</span>
+                                </details>
+                            </div>
+                        </div>
+                                <div class="form-group">
+                                    <label for="auto-speech-enabled">自动语音播报:</label>
+                                    <label class="switch">
+                                        <input type="checkbox" id="auto-speech-enabled">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="coder-mode">编程模式:</label>
+                                    <label class="switch">
+                                        <input type="checkbox" id="coder-mode">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="math-mode">数学模式:</label>
+                                    <label class="switch">
+                                        <input type="checkbox" id="math-mode">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="web-search-enabled">联网搜索:</label>
+                                    <label class="switch">
+                                        <input type="checkbox" id="web-search-enabled">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="deep-research-enabled">深度研究:</label>
+                                    <label class="switch">
+                                        <input type="checkbox" id="deep-research-enabled">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="json-mode">JSON 模式:</label>
+                                    <label class="switch">
+                                        <input type="checkbox" id="json-mode">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="tool-choice">工具调用策略:</label>
+                                    <div class="select-control">
+                                        <select id="tool-choice">
+                                            <option value="auto" selected>自动（模型决定）</option>
+                                            <option value="none">禁止调用工具</option>
+                                            <option value="required">强制调用工具</option>
+                                        </select>
+                                    </div>
+                                </div>
+                    </div>
+                    <div id="chat-history" class="chat-history">
+                        <section id="chat-empty-state" class="chat-empty-state" aria-label="新对话">
+                            <h2 id="chat-empty-title">洛曦待命。</h2>
+                            <div class="starter-list" aria-label="开始对话">
+                                <div id="starter-list" class="starter-list-items" aria-live="polite">
+                                    <p class="starter-loading" role="status">让我想想……</p>
+                                </div>
+                                <button type="button" id="refresh-starters-btn" class="refresh-starters-btn">换一批</button>
+                            </div>
+                        </section>
+                    </div>
+                    <form id="chat-form">
+                        <div class="form-group">
+                            <label for="prompt">输入内容</label>
+                            <textarea id="prompt" rows="1" placeholder="在此输入您的消息..."></textarea>
+                        </div>
+                        <div class="chat-attachment-toolbar">
+                            <button type="button" id="attach-image-btn" title="添加图片">添加图片</button>
+                            <button type="button" id="attach-file-btn" title="添加文档（PDF / Word / Excel / 文本 / 代码）">添加文件</button>
+                            <button type="button" id="camera-btn" title="打开摄像头拍照">拍照</button>
+                            <button type="button" id="voice-input-btn" title="点一下开始录音，再点一下结束并转成文字">语音输入</button>
+                            <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" multiple hidden>
+                            <input type="file" id="chat-file-input" multiple hidden accept=".pdf,.docx,.xlsx,.xls,.csv,.tsv,.txt,.md,.json,.log,.yaml,.yml,.xml,.ini,.toml,.js,.mjs,.cjs,.ts,.tsx,.jsx,.vue,.py,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.swift,.kt,.sql,.sh,.bash,.ps1,.html,.htm,.css,.scss,.less">
+                            <div id="chat-image-previews" class="chat-image-previews"></div>
+                            <div id="chat-file-attachments" class="chat-file-attachments"></div>
+                        </div>
+                        <dialog id="camera-dialog" class="camera-dialog">
+                            <video id="camera-video" autoplay playsinline muted></video>
+                            <div class="camera-actions">
+                                <button type="button" id="capture-btn">拍摄</button>
+                                <button type="button" id="burst-btn">连拍 ×3</button>
+                                <button type="button" id="close-camera-btn">关闭</button>
+                            </div>
+                        </dialog>
+                        <button type="submit" id="submit-btn">发送</button>
+                    </form>
+                </div>
+                <div id="image-content" class="tab-content">
+                    <div class="form-group">
+                        <label for="image-model-select">生图引擎</label>
+                        <div class="select-control">
+                            <select id="image-model-select">
+                                <option value="z-image">Z-Image-Turbo（实惠）</option>
+                                <option value="gpt-image-2-token">gpt-image-2-token（高质）</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="image-size-select">尺寸</label>
+                        <div class="select-control">
+                            <select id="image-size-select">
+                                <option value="1024x1024">1024 × 1024（方形）</option>
+                                <option value="1536x1024" selected>1536 × 1024（横图）</option>
+                                <option value="1024x1536">1024 × 1536（竖图）</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="image-prompt">图像描述</label>
+                        <textarea id="image-prompt" rows="4" placeholder="在此输入您的图像描述..."></textarea>
+                    </div>
+                    <button id="generate-image-btn">生成图像</button>
+                    <div id="image-result" class="image-result"></div>
+                    <dialog id="image-preview-dialog" class="image-preview-dialog">
+                        <button type="button" id="close-image-preview-btn" class="close-image-preview-btn" aria-label="关闭预览">关闭</button>
+                        <img id="image-preview" alt="生成图片预览">
+                    </dialog>
+                </div>
+                <div id="tts-content" class="tab-content">
+                    <div class="form-group">
+                        <label for="tts-text">要转换为语音的文本</label>
+                        <textarea id="tts-text" rows="4" placeholder="在此输入文本..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="tts-voice-select">语音模型 / 音色</label>
+                        <div class="select-control">
+                            <select id="tts-voice-select">
+                                <option value="fnlp/MOSS-TTSD-v0.5:anna">Anna（自然女声）</option>
+                                <option value="fnlp/MOSS-TTSD-v0.5:alex">Alex（自然男声）</option>
+                                <option value="fnlp/MOSS-TTSD-v0.5:bella">Bella（自然女声）</option>
+                                <option value="FunAudioLLM/CosyVoice2-0.5B:anna">Cosy Anna（稳定女声）</option>
+                                <option value="FunAudioLLM/CosyVoice2-0.5B:alex">Cosy Alex（稳定男声）</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button id="generate-audio-btn">生成音频</button>
+                    <div id="audio-result" class="audio-result"></div>
+                </div>
+                <div id="stt-content" class="tab-content">
+                    <div class="form-group">
+                        <p>点击“开始录音”按钮，然后说话。完成后，点击“停止录音”。</p>
+                        <button id="start-record-btn">开始录音</button>
+                        <button id="stop-record-btn" disabled>停止录音</button>
+                        <p id="recording-status"></p>
+                    </div>
+                    <div id="transcription-result" class="transcription-result"></div>
+                </div>
+                <div id="video-content" class="tab-content">
+                    <div class="form-group">
+                        <label for="video-prompt">视频描述</label>
+                        <textarea id="video-prompt" rows="4" placeholder="在此输入您的视频描述..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="video-image-input">首帧图片（可选，I2V）</label>
+                        <div class="file-control">
+                            <button type="button" id="video-image-btn">选择首帧</button>
+                            <span id="video-image-name">尚未选择</span>
+                            <input type="file" id="video-image-input" accept="image/jpeg,image/png,image/webp" hidden>
+                        </div>
+                    </div>
+                    <button id="generate-video-btn">生成视频</button>
+                    <div id="video-result" class="video-result"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <dialog id="rename-dialog" class="app-dialog">
+        <form method="dialog" id="rename-form">
+            <h3 class="app-dialog-title">重命名对话</h3>
+            <input type="text" id="rename-input" maxlength="40" autocomplete="off" placeholder="输入对话名称">
+            <div class="app-dialog-actions">
+                <button type="button" id="rename-cancel-btn">取消</button>
+                <button type="submit" class="dialog-primary-btn">确定</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="delete-dialog" class="app-dialog">
+        <form method="dialog" id="delete-form">
+            <h3 class="app-dialog-title">删除对话</h3>
+            <p id="delete-dialog-message" class="app-dialog-message"></p>
+            <div class="app-dialog-actions">
+                <button type="button" id="delete-cancel-btn">取消</button>
+                <button type="submit" class="dialog-danger-btn">删除</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="memory-dialog" class="app-dialog memory-dialog">
+        <div class="memory-dialog-header">
+            <h3 class="app-dialog-title">记忆库</h3>
+            <small id="memory-status" role="status"></small>
+        </div>
+        <input id="memory-search-input" class="memory-search-input" type="search" autocomplete="off" placeholder="搜索标题或内容…">
+        <div id="memory-list" class="memory-list"></div>
+        <form id="memory-form" class="memory-form" hidden>
+            <input id="memory-title-input" type="text" maxlength="120" autocomplete="off" placeholder="标题，例如「我的时区」">
+            <textarea id="memory-content-input" rows="4" maxlength="5000" placeholder="内容，例如「他在 GMT+8，说话喜欢直接」。AI 之后会记住这件事。"></textarea>
+            <div class="app-dialog-actions">
+                <button type="button" id="memory-form-cancel">取消</button>
+                <button type="submit" class="dialog-primary-btn" id="memory-form-save">保存</button>
+            </div>
+        </form>
+        <div class="app-dialog-actions">
+            <button type="button" id="memory-new-btn">新增记忆</button>
+            <button type="button" id="memory-close-btn">关闭</button>
+        </div>
+    </dialog>
+    <dialog id="usage-dialog" class="app-dialog usage-dialog">
+        <div class="usage-dialog-header">
+            <h3 class="app-dialog-title">用量看板</h3>
+            <small id="usage-updated" role="status"></small>
+        </div>
+        <div id="usage-body" class="usage-body">
+            <p class="usage-loading">正在读取…</p>
+        </div>
+        <div class="app-dialog-actions">
+            <button type="button" id="usage-refresh-btn">刷新</button>
+            <button type="button" id="usage-close-btn">关闭</button>
+        </div>
+    </dialog>
+    <dialog id="server-operation-dialog" class="app-dialog server-operation-dialog">
+        <form method="dialog">
+            <h3 id="server-operation-title" class="app-dialog-title"></h3>
+            <p id="server-operation-message" class="app-dialog-message"></p>
+            <p id="server-operation-warning" class="server-operation-warning" hidden></p>
+            <pre id="server-operation-content" class="server-operation-content" hidden></pre>
+            <div class="app-dialog-actions">
+                <button type="submit" value="cancel">取消</button>
+                <button type="submit" value="approve" class="dialog-danger-btn">确认执行</button>
+            </div>
+        </form>
+    </dialog>
+    <div id="toast-container" role="status" aria-live="polite"></div>
+    <button id="scroll-bottom-btn" hidden aria-label="回到底部">↓</button>
+    <div id="auth-screen" class="auth-screen" hidden>
+        <div class="auth-inner">
+            <div class="auth-hero">
+                <span class="brand-code">FLX / 01</span>
+                <strong class="auth-brand-name" id="auth-brand-name">洛曦</strong>
+                <span class="brand-signature">LUX PERSONAL DESK</span>
+            </div>
+            <div class="auth-panel">
+                <form id="auth-login-form" autocomplete="off">
+                    <input type="text" id="auth-login-username" maxlength="20" autocomplete="username" placeholder="用户名" required>
+                    <div class="input-with-suffix">
+                        <input type="password" id="auth-login-password" maxlength="64" autocomplete="current-password" placeholder="密码" required>
+                        <button type="button" id="auth-toggle-pwd" aria-label="显示密码">👁</button>
+                    </div>
+                    <div id="turnstile-container" class="turnstile-container" hidden></div>
+                    <p id="auth-login-error" class="app-dialog-message auth-error" hidden></p>
+                    <div class="app-dialog-actions">
+                        <button type="submit" class="dialog-primary-btn" id="auth-login-submit">登录</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <span class="auth-footer">FLX × Cloudflare × ChatGPT × Claude × Grok × Kimi × DeepSeek × Qwen × GLM</span>
+    </div>
+    <script src="static/tool-definitions.js?v=lux-local-tools-177"></script>
+    <script src="static/main.js?v=lux-night-204"></script>
+    <script src="static/usage-panel.js?v=lux-local-tools-196"></script>
+    <script src="static/camera-panel.js?v=lux-local-tools-177"></script>
+    <script src="static/export-panel.js?v=lux-local-tools-177"></script>
+</body>
+</html>

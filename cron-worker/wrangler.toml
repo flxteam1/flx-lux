@@ -1,0 +1,10 @@
+name = "flx-lux-cron"
+main = "src/index.js"
+compatibility_date = "2026-03-27"
+
+[triggers]
+crons = ["*/5 * * * *", "0 16 * * *"]
+
+[vars]
+TICK_URL = "https://lux.example.com/api/cron"
+NIGHT_URL = "https://lux.example.com/api/night"

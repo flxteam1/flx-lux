@@ -1,7 +1,7 @@
-import {proxyToSiliconFlow} from "../_shared/siliconflow.js";
 import {getSessionUser, unauthorizedResponse} from "../_shared/auth.js";
 import {prepareChatRequest} from "../_shared/chat-request.js";
 import {jsonError, runApi} from "../_shared/api.js";
+import {resolveChatProvider} from "../_shared/config.js";
 
 export const onRequestPost = runApi("api/chat", async (context, requestId) => {
     const {request, env} = context;
@@ -16,35 +16,37 @@ export const onRequestPost = runApi("api/chat", async (context, requestId) => {
     try {
         model = JSON.parse(prepared.body)?.model || "";
     } catch {}
-    const upstreamRequest = new Request(request.url, {
-        method: request.method,
-        headers: {"Content-Type": request.headers.get("Content-Type") || "application/json"},
-        body: prepared.body
-    });
-    if (model === "deepseek-flash") {
-        return proxyToDeepSeek(upstreamRequest, env, requestId);
-    }
-    return proxyToSiliconFlow({request: upstreamRequest, env: env}, "/v1/chat/completions", requestId);
+    return proxyChat(env, model, prepared.body, requestId);
 });
 
-async function proxyToDeepSeek(request, env, requestId) {
-    if (!env.DEEPSEEK_API_KEY) {
-        return jsonError(500, "Cloudflare 未配置 DEEPSEEK_API_KEY", {request_id: requestId, stage: "config"});
+export async function proxyChat(env, model, body, requestId) {
+    const target = resolveChatProvider(env, model);
+    if (!target) {
+        return jsonError(400, `模型「${model}」没有匹配的上游服务，请在 CHAT_PROVIDERS_JSON 中为它配置 provider`, {
+            request_id: requestId,
+            stage: "config"
+        });
+    }
+    if (!target.key) {
+        return jsonError(500, `Cloudflare 未配置 ${target.provider.label} 的 API Key（环境变量 ${target.provider.keyEnv || "key"}）`, {
+            request_id: requestId,
+            stage: "config"
+        });
     }
     try {
-        const upstream = await fetch("https://api.deepseek.com/chat/completions", {
+        const upstream = await fetch(target.url, {
             method: "POST",
             headers: {
-                Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
+                Authorization: `Bearer ${target.key}`,
                 "Content-Type": "application/json"
             },
-            body: request.body
+            body
         });
         if (!upstream.ok) {
-            let message = `DeepSeek 返回错误（${upstream.status}）`;
+            let message = `${target.provider.label} 返回错误（${upstream.status}）`;
             try {
-                const body = await upstream.json();
-                message = body?.error?.message || body?.message || message;
+                const data = await upstream.json();
+                message = data?.error?.message || data?.message || message;
             } catch {}
             return jsonError(upstream.status, message, {request_id: requestId, stage: "upstream"});
         }
@@ -53,7 +55,7 @@ async function proxyToDeepSeek(request, env, requestId) {
         if (upstreamContentType) responseHeaders.set("Content-Type", upstreamContentType);
         return new Response(upstream.body, {status: upstream.status, headers: responseHeaders});
     } catch (error) {
-        console.error("DeepSeek proxy request failed:", error);
-        return jsonError(502, "无法连接 DeepSeek，请稍后重试", {request_id: requestId, stage: "proxy"});
+        console.error(`${target.provider.label} proxy request failed:`, error);
+        return jsonError(502, `无法连接 ${target.provider.label}，请稍后重试`, {request_id: requestId, stage: "proxy"});
     }
 }

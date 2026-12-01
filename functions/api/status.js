@@ -1,6 +1,16 @@
 import { runApi } from "../_shared/api.js";
+import { getDefaultChatModel, resolveChatProvider } from "../_shared/config.js";
 
-const ACCOUNT_ID = "YOUR_CLOUDFLARE_ACCOUNT_ID";
+const DEFAULT_ACCOUNT_ID = "YOUR_CLOUDFLARE_ACCOUNT_ID";
+const DEFAULT_SITE_URL = "https://lux.example.com";
+
+function accountIdOf(env) {
+    return (env.CLOUDFLARE_ACCOUNT_ID || DEFAULT_ACCOUNT_ID).trim();
+}
+
+function siteBase(env) {
+    return (env.SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, "");
+}
 const CACHE_LIGHT = "status_cache_v3";
 const CACHE_DEEP = "status_deep_v1";
 const TTL_LIGHT = 45000;
@@ -246,7 +256,7 @@ async function readDeployments(env) {
     if (!token) return null;
     try {
         const response = await fetch(
-            `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/pages/projects/flx-lux/deployments?per_page=8`,
+            `https://api.cloudflare.com/client/v4/accounts/${accountIdOf(env)}/pages/projects/flx-lux/deployments?per_page=8`,
             { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
         );
         if (!response.ok) return null;
@@ -344,7 +354,7 @@ async function collectLight(env) {
     return {
         time: new Date(now).toISOString(),
         balance,
-        model: "deepseek-flash",
+        model: (env.NIGHT_MODEL || getDefaultChatModel(env) || "deepseek-flash"),
         env: envFlags(env),
         pc: {
             ok: bridge.ok,
@@ -392,7 +402,7 @@ async function collectLight(env) {
 
 function passiveChecks(base) {
     const list = [];
-    list.push(check("site", "云端站点", true, "lux.example.com 可访问", 0));
+    list.push(check("site", "云端站点", true, siteBase(env).replace(/^https?:\/\//, "") + " 可访问", 0));
     list.push(check(
         "balance",
         "DeepSeek 余额",
@@ -441,13 +451,13 @@ async function deepChecks(env, base) {
     const key = (env.DEEPSEEK_API_KEY || "").trim();
 
     const site = await timed(async () => {
-        const response = await fetch("https://lux.example.com/", { signal: AbortSignal.timeout(8000) });
+        const response = await fetch(`${siteBase(env)}/`, { signal: AbortSignal.timeout(8000) });
         return response.status;
     });
     list.push(check("site", "云端站点", !site.error && site.result === 200, site.error || "HTTP " + site.result, site.ms));
 
     const chat = await timed(async () => {
-        const response = await fetch("https://lux.example.com/api/chat", {
+        const response = await fetch(`${siteBase(env)}/api/chat`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ messages: [{ role: "user", content: "ping" }] }),
@@ -458,16 +468,19 @@ async function deepChecks(env, base) {
     list.push(check("chat_route", "聊天接口", !chat.error && [401, 400].includes(chat.result), chat.error || "HTTP " + chat.result + (chat.result === 401 ? "（未登录属正常）" : ""), chat.ms));
 
     const model = await timed(async () => {
-        if (!key) throw new Error("未配置 key");
-        const response = await fetch("https://api.deepseek.com/chat/completions", {
+        const usedModel = (env.NIGHT_MODEL || getDefaultChatModel(env) || "").trim();
+        const target = resolveChatProvider(env, usedModel);
+        if (!target) throw new Error("模型 " + usedModel + " 未配置上游");
+        if (!target.key) throw new Error("未配置 " + target.provider.label + " 的 key");
+        const response = await fetch(target.url, {
             method: "POST",
-            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: "ping" }], max_tokens: 1, stream: false }),
+            headers: { Authorization: `Bearer ${target.key}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ model: usedModel, messages: [{ role: "user", content: "ping" }], max_tokens: 1, stream: false }),
             signal: AbortSignal.timeout(15000)
         });
         const body = await response.json().catch(() => null);
         if (!response.ok) throw new Error("HTTP " + response.status + " " + clip(body?.error?.message || "", 80));
-        return body?.model || "deepseek-chat";
+        return body?.model || usedModel;
     });
     list.push(check("model", "模型调用", !model.error, model.error || "成功 · " + model.result + "（消耗约 1 token）", model.ms));
 
@@ -499,7 +512,7 @@ async function deepChecks(env, base) {
     const pages = await timed(async () => {
         const token = (env.CLOUDFLARE_API_TOKEN || "").trim();
         if (!token) throw new Error("未配置 token");
-        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/pages/projects?per_page=5`, {
+        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountIdOf(env)}/pages/projects?per_page=5`, {
             headers: { Authorization: `Bearer ${token}` },
             signal: AbortSignal.timeout(8000)
         });

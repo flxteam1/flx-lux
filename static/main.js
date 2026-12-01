@@ -227,6 +227,10 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "聊聊近况", prompt: "最近有什么想跟我聊聊的事吗？" },
         { label: "帮我出主意", prompt: "我有个想法，帮我一起分析一下可行性吧。" }
     ];
+    const customVisionModels = new Set();
+    const customReasoningFormats = {};
+    const customEndpoints = {};
+    let customModelsActive = false;
     const verifiedModelCapabilities = {
         "Qwen/Qwen3-8B": [ "推理", "工具调用" ],
         "deepseek-flash": [ "推理", "视觉", "工具调用" ],
@@ -451,6 +455,76 @@ document.addEventListener("DOMContentLoaded", () => {
             console.warn("加载客户端配置失败:", error);
             clientConfig = null;
         }
+        applyClientConfig();
+    }
+    function applyClientConfig() {
+        const config = clientConfig || {};
+        const models = Array.isArray(config.chat?.models) ? config.chat.models.filter(item => item && item.id) : [];
+        if (models.length > 0) {
+            customModelsActive = true;
+            modelSelect.innerHTML = "";
+            models.forEach(item => {
+                const id = String(item.id);
+                const option = document.createElement("option");
+                option.value = id;
+                option.textContent = item.label || id;
+                modelSelect.appendChild(option);
+                if (Array.isArray(item.capabilities) && item.capabilities.length) {
+                    verifiedModelCapabilities[id] = item.capabilities.slice();
+                } else {
+                    const capabilities = [];
+                    if (Array.isArray(item.reasoning) && item.reasoning.length) capabilities.push("推理");
+                    if (item.vision) capabilities.push("视觉");
+                    if (item.tools) capabilities.push("工具调用");
+                    verifiedModelCapabilities[id] = capabilities;
+                }
+                if (item.vision) customVisionModels.add(id);
+                if (Array.isArray(item.reasoning) && item.reasoning.length) {
+                    modelReasoningEfforts[id] = {
+                        options: item.reasoning.slice(),
+                        defaultValue: item.defaultReasoning || item.reasoning[0]
+                    };
+                }
+                customReasoningFormats[id] = item.reasoningFormat || "";
+                if (item.endpoint) customEndpoints[id] = item.endpoint;
+            });
+            const wanted = config.chat?.defaultModel
+                || models.find(item => item.default)?.id
+                || models[0].id;
+            modelSelect.value = models.some(item => item.id === wanted) ? wanted : models[0].id;
+            updateModelCapabilities();
+            updateReasoningEffortOptions(modelSelect.value);
+        }
+        const voices = Array.isArray(config.media?.voices) ? config.media.voices.filter(item => item && item.id) : [];
+        if (voices.length > 0) {
+            const previousVoice = ttsVoiceSelect.value;
+            ttsVoiceSelect.innerHTML = "";
+            voices.forEach(item => {
+                const option = document.createElement("option");
+                option.value = item.id;
+                option.textContent = item.label || item.id;
+                if (item.default) option.selected = true;
+                ttsVoiceSelect.appendChild(option);
+            });
+            if (voices.some(item => item.id === previousVoice)) ttsVoiceSelect.value = previousVoice;
+        }
+        applyFeatureVisibility(config.features || {});
+    }
+    function applyFeatureVisibility(features) {
+        const enabled = key => features[key] !== false;
+        const toggle = (selector, show) => {
+            document.querySelectorAll(selector).forEach(element => {
+                element.style.display = show ? "" : "none";
+            });
+        };
+        toggle('[data-tab="image"]', enabled("images"));
+        toggle('[data-tab="tts"]', enabled("tts"));
+        toggle('[data-tab="stt"]', enabled("stt"));
+        toggle('[data-tab="video"]', enabled("video"));
+        toggle("#memory-btn", enabled("knowledge"));
+        toggle("#usage-btn", enabled("usage"));
+        toggle(".local-tools-group", enabled("localTools"));
+        toggle("#voice-mode-btn", enabled("tts") && enabled("stt"));
     }
     function saveLocalToolSettings() {
         const settings = {
@@ -1322,24 +1396,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 renderConversationList();
             }
             const promptConfig = clientConfig?.prompts || {};
+            const features = clientConfig?.features || {};
+            const featureOn = key => features[key] !== false;
             lastUserText = Array.isArray(userContent)
                 ? userContent.filter(item => item && item.type === "text").map(item => item.text).join(" ")
                 : (typeof userContent === "string" ? userContent : "");
             const nowText = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
             let systemInstructions = [
                 promptConfig.base,
-                promptConfig.knowledge,
-                promptConfig.serverBase,
-                localToolsEnabled.checked ? (getControlToken() ? promptConfig.serverEnabled : promptConfig.serverNoToken) : "",
+                featureOn("knowledge") ? promptConfig.knowledge : "",
+                featureOn("localTools") ? promptConfig.serverBase : "",
+                featureOn("localTools") && localToolsEnabled.checked ? (getControlToken() ? promptConfig.serverEnabled : promptConfig.serverNoToken) : "",
                 coderMode.checked ? promptConfig.coder : "",
                 mathMode.checked ? promptConfig.math : "",
-                webSearchEnabled.checked ? promptConfig.webSearch : "",
+                featureOn("webSearch") && webSearchEnabled.checked ? promptConfig.webSearch : "",
                 deepResearchEnabled.checked ? "深度研究模式已开启。遇到需要查证的问题：先把问题拆成 2-4 个子问题；用 web_search 从不同角度检索，共 3-6 次，不要只搜一次就下结论；对关键来源用 read_webpage 读正文核对；最后输出结构化报告：先给结论，再列要点与数据，有争议就写清不同说法，末尾列出用到的来源链接。信息不足时明确说明，不要编造。" : "",
                 voiceMode.active ? "当前是语音通话模式：用口语回答，1-3 句话，先给结论，不要列表、表格和代码块；需要查资料先用工具，再用一两句话播报结果。" : "",
                 clientConfig?.cloudflare?.enabled ? promptConfig.cloudflare : "",
                 clientConfig?.mail?.enabled ? promptConfig.mail : "",
                 clientConfig?.github?.enabled ? promptConfig.github : "",
-                promptConfig.planner ? promptConfig.planner.replaceAll("{{NOW}}", "见最后一条用户消息末尾的【当前时间】") : "",
+                featureOn("reminders") || featureOn("todos") ? promptConfig.planner?.replaceAll("{{NOW}}", "见最后一条用户消息末尾的【当前时间】") : "",
                 promptConfig.utility || ""
             ].filter(Boolean).join("\n\n");
             if (localToolsEnabled.checked && promptConfig.operationNote) {
@@ -1356,10 +1432,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (typeof lastUserForTime.content === "string") lastUserForTime.content += timeNote;
                 else if (Array.isArray(lastUserForTime.content)) lastUserForTime.content.push({type: "text", text: timeNote});
             }
-                        const knowledgeTools = window.LuxToolDefs.knowledge;
-                        const searchTools = (webSearchEnabled.checked || deepResearchEnabled.checked) ? window.LuxToolDefs.search : [];
+                        const knowledgeTools = featureOn("knowledge") ? window.LuxToolDefs.knowledge : [];
+                        const searchTools = featureOn("webSearch") && (webSearchEnabled.checked || deepResearchEnabled.checked) ? window.LuxToolDefs.search : [];
                         const localTargetParam = {type: "string", enum: ["pc", "server"], description: "必须明确指定。用户说「服务器」「小主机」「armbian」「NAS」时填 'server'；说「电脑」「本机」「这台」或没提机器时填 'pc'。提到服务器时绝不能省略，省略会打到电脑上。"};
-                        const localTools = localToolsEnabled.checked ? [
+                        const localTools = featureOn("localTools") && localToolsEnabled.checked ? [
                 {
                     type: "function",
                     function: {
@@ -1541,7 +1617,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         const cloudflareTools = clientConfig?.cloudflare?.enabled ? window.LuxToolDefs.cloudflare : [];
                         const mailTools = clientConfig?.mail?.enabled ? window.LuxToolDefs.mail : [];
                         const githubTools = clientConfig?.github?.enabled ? window.LuxToolDefs.github : [];
-                        const plannerTools = window.LuxToolDefs.planner;
+                        const plannerTools = featureOn("reminders") || featureOn("todos") ? window.LuxToolDefs.planner : [];
                         const utilityTools = window.LuxToolDefs.utility;
             const availableTools = [...knowledgeTools, ...(searchTools || []), ...localTools, ...cloudflareTools, ...mailTools, ...githubTools, ...plannerTools, ...utilityTools];
             let toolCallsExecuted = 0;
@@ -4413,18 +4489,22 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const CHAT_9527_MODELS = new Set([ "gpt-6-astra", "gpt-6-sol", "gpt-5.6-luna", "claude-opus-5", "grok-4.7" ]);
     function getChatEndpoint(model) {
+        if (customModelsActive) return customEndpoints[model] || "/api/chat";
         return CHAT_9527_MODELS.has(model) ? "/api/chat9527" : "/api/chat";
     }
     function isVisionModel(model) {
+        if (customModelsActive) return customVisionModels.has(model) || (verifiedModelCapabilities[model] || []).includes("视觉");
         return model === "Pro/moonshotai/Kimi-K2.6" || model === "claude-opus-5" || model === "gpt-5.6-luna" || model === "gpt-6-sol" || model === "gpt-6-astra" || model === "grok-4.7" || model === "deepseek-flash";
     }
     function supportsWebSearch(model) {
         return (verifiedModelCapabilities[model] || []).includes("工具调用") || CHAT_9527_MODELS.has(model);
     }
     function supportsReasoningToggle(model) {
+        if (customModelsActive) return Boolean(modelReasoningEfforts[model]) || Boolean(customReasoningFormats[model]) || (verifiedModelCapabilities[model] || []).includes("推理");
         return model === "deepseek-ai/DeepSeek-V4-Pro" || model === "zai-org/GLM-5.3" || model === "Pro/moonshotai/Kimi-K2.6" || model.startsWith("Qwen/") || model === "deepseek-flash" || CHAT_9527_MODELS.has(model);
     }
     function supportsReasoningEffort(model) {
+        if (customModelsActive) return Boolean(modelReasoningEfforts[model]);
         return model === "deepseek-ai/DeepSeek-V4-Pro" || model === "Pro/moonshotai/Kimi-K2.6" || !!modelReasoningEfforts[model];
     }
     function updateReasoningEffortOptions(model) {
@@ -4521,6 +4601,23 @@ document.addEventListener("DOMContentLoaded", () => {
         const config = modelReasoningEfforts[model];
         let effort = reasoningEffort.value || config?.defaultValue || "high";
         if (config && !config.options.includes(effort)) effort = config.defaultValue;
+        if (customModelsActive) {
+            const format = customReasoningFormats[model];
+            if (!format) return {};
+            if (format === "enable_thinking") return {
+                enable_thinking: deepThoughtEnabled
+            };
+            if (format === "both") return {
+                enable_thinking: deepThoughtEnabled,
+                ...config && deepThoughtEnabled ? {
+                    reasoning_effort: effort
+                } : {}
+            };
+            if (!config) return {};
+            return deepThoughtEnabled ? {
+                reasoning_effort: effort
+            } : {};
+        }
         if (model === "deepseek-ai/DeepSeek-V4-Pro") {
             return {
                 enable_thinking: deepThoughtEnabled,

@@ -1,6 +1,7 @@
 import { runApi } from "../_shared/api.js";
+import { getDefaultChatModel, resolveChatProvider } from "../_shared/config.js";
 
-const BRIDGE = "https://pc.example.com";
+const DEFAULT_BRIDGE = "https://pc.example.com";
 const MAX_STEPS = 8;
 const MAX_TOOL_CALLS = 10;
 const MAX_TOTAL_TOKENS = 80000;
@@ -229,12 +230,17 @@ function localPath(path) {
     return text || JOURNAL_PATH;
 }
 
+function bridgeBase(env) {
+    const configured = (env.PC_BRIDGE_URL || env.LOCAL_TOOLS_BRIDGE_URL || "").trim();
+    return (configured || DEFAULT_BRIDGE).replace(/\/+$/, "");
+}
+
 async function bridge(name, args, env) {
     const token = (env.LOCAL_TOOLS_CONTROL_TOKEN || "").trim();
     if (!token) return { ok: false, error: "服务器未配置电脑控制令牌" };
     const action = name === "list_server_files" || name === "read_server_file" ? "tools" : "control";
     try {
-        const response = await fetch(`${BRIDGE}/${action}`, {
+        const response = await fetch(`${bridgeBase(env)}/${action}`, {
             method: "POST",
             headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
             body: JSON.stringify({ name, arguments: args }),
@@ -461,13 +467,14 @@ async function saveState(env, key, value) {
 }
 
 async function callModel(env, messages) {
-    const key = (env.DEEPSEEK_API_KEY || "").trim();
-    if (!key) return { error: "未配置 DEEPSEEK_API_KEY" };
-    const model = (env.NIGHT_MODEL || "deepseek-flash").trim();
+    const model = (env.NIGHT_MODEL || getDefaultChatModel(env) || "deepseek-flash").trim();
+    const target = resolveChatProvider(env, model);
+    if (!target) return { error: `模型 ${model} 没有匹配的上游服务，请在 CHAT_PROVIDERS_JSON 中配置` };
+    if (!target.key) return { error: `未配置 ${target.provider.label} 的 API Key（${target.provider.keyEnv || "key"}）` };
     try {
-        const response = await fetch("https://api.deepseek.com/chat/completions", {
+        const response = await fetch(target.url, {
             method: "POST",
-            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            headers: { Authorization: `Bearer ${target.key}`, "Content-Type": "application/json" },
             body: JSON.stringify({
                 model,
                 messages,
@@ -491,7 +498,7 @@ async function callModel(env, messages) {
 
 async function checkBalance(env) {
     const key = (env.DEEPSEEK_API_KEY || "").trim();
-    if (!key) return { ok: false, error: "未配置 DEEPSEEK_API_KEY" };
+    if (!key) return { ok: true, skipped: true };
     try {
         const response = await fetch("https://api.deepseek.com/user/balance", {
             headers: { Authorization: `Bearer ${key}` },
